@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>MaziwaHub Farmer Portal</title>
+  <style>
+    body { font-family: Arial, sans-serif; max-width: 700px; margin: 30px auto; padding: 0 12px; }
+    table { border-collapse: collapse; width: 100%; margin: 12px 0; }
+    th, td { border: 1px solid #ccc; padding: 8px; text-align: left; }
+    th { background: #e8f3e8; }
+    button { padding: 6px 14px; }
+    #msg { color: #b00020; }
+  </style>
+</head>
+<body>
+  <h1>MaziwaHub Farmer Portal</h1>
+  <label>Farmer ID: <input id="farmerId" value="1" size="4"></label>
+  <button id="loadBtn">Show deliveries</button>
+
+  <table>
+    <thead>
+      <tr><th>Delivery No.</th><th>Date</th><th>Litres</th><th>Amount (KES)</th></tr>
+    </thead>
+    <tbody id="rows"></tbody>
+  </table>
+
+  <button id="prev">Previous</button>
+  <span id="info"></span>
+  <button id="next">Next</button>
+  <p id="msg"></p>
+
+<script>
+  const API = 'http://localhost:3000/api';
+  const LIMIT = 5;
+  const TOKEN = 'maziwa-token';   // temporary until Task 4's real login is ready
+  let page = 1;
+  let total = 0;
+
+  async function load(p) {
+    const id = document.getElementById('farmerId').value;
+    try {
+      const res = await fetch(`${API}/farmers/${id}/deliveries?page=${p}&limit=${LIMIT}`, {
+        headers: { Authorization: 'Bearer ' + TOKEN }
+      });
+      if (!res.ok) throw new Error('Server returned status ' + res.status);
+      const data = await res.json();
+
+      page = data.page;
+      total = data.total;
+
+      const tbody = document.getElementById('rows');
+      tbody.innerHTML = '';
+      data.items.forEach(d => {
+        const tr = document.createElement('tr');
+        [d.delivery_id, d.delivery_date, d.litres, d.amount].forEach(v => {
+          const td = document.createElement('td');
+          td.textContent = v;
+          tr.appendChild(td);
+        });
+        tbody.appendChild(tr);
+      });
+
+      const pages = Math.max(Math.ceil(total / LIMIT), 1);
+      document.getElementById('info').textContent = ` Page ${page} of ${pages} `;
+      document.getElementById('prev').disabled = page <= 1;
+      document.getElementById('next').disabled = page >= pages;
+      document.getElementById('msg').textContent = '';
+    } catch (err) {
+      document.getElementById('msg').textContent = 'Could not load deliveries: ' + err.message;
+      console.error(err);
+    }
+  }
+
+  document.getElementById('loadBtn').onclick = () => load(1);
+  document.getElementById('prev').onclick = () => load(page - 1);
+  document.getElementById('next').onclick = () => load(page + 1);
+  load(1);
+</script>
+</body>
+</html>
