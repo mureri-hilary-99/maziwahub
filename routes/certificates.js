@@ -55,6 +55,20 @@ router.post('/', upload.single('certificate'), (req, res) => {
   });
 });
 
+// Lists saved certificates (names, sizes, dates only; the files themselves are not served)
+router.get('/', (req, res) => {
+  fs.readdir(UPLOAD_DIR, (err, files) => {
+    if (err) return res.status(500).json({ error: 'Could not read uploads folder' });
+    const list = files
+      .map((file) => {
+        const stats = fs.statSync(path.join(UPLOAD_DIR, file));
+        return { file, sizeBytes: stats.size, uploadedAt: stats.mtime.toISOString() };
+      })
+      .sort((a, b) => b.uploadedAt.localeCompare(a.uploadedAt));
+    res.json(list);
+  });
+});
+
 const errorHandler = (err, req, res, next) => {
   if (err.code === 'LIMIT_FILE_SIZE') {
     return res.status(413).json({ error: 'File too large. Maximum size is 2MB' });
