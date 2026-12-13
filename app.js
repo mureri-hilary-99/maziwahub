@@ -25,7 +25,8 @@ app.use('/api/deliveries', require('./routes/deliveries'));
 app.use('/api/reports', require('./routes/reports'));
 app.use('/api', require('./routes/task3'));
 app.use('/api', require('./routes/uploads'));
-app.use('/api/certificates', certificates.router);       // Task 5
+app.use('/api/certificates', certificates.router);
+app.use(express.static('public'));       // Task 5
 
 app.use(certificates.errorHandler);                      // Task 5: keep BEFORE the generic handler below
 
