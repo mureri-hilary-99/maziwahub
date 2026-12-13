@@ -1,6 +1,6 @@
 const router = require('express').Router();
 const db = require('../db');
-const { requireLogin } = require('../middleware/auth');
+const { requireLogin, requireRole } = require('../middleware/auth');
 
 // DATE_FORMAT keeps the date as plain text like 2026-10-01.
 // Without it, Node turns the date into a timestamp that shifts by our UTC+3 time zone.
@@ -32,7 +32,8 @@ router.post('/farmers', requireLogin, async (req, res, next) => {
 });
 
 // 2. Record a delivery -> POST /api/farmers/:id/deliveries -> 201
-router.post('/farmers/:id/deliveries', requireLogin, async (req, res, next) => {
+// Only a clerk or manager may record a delivery; a farmer may not (Task 4c).
+router.post('/farmers/:id/deliveries', requireLogin, requireRole('clerk', 'manager'), async (req, res, next) => {
   try {
     const { litres, centre_id, rate, delivery_date } = req.body || {};
     if (!validLitres(litres)) {
