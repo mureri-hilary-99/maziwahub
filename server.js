@@ -4,7 +4,14 @@ const cors = require('cors');
 
 const app = express();
 app.use(express.json());
-app.use(cors({ origin: 'http://localhost:5500',
+const configuredOrigins = new Set(
+  (process.env.CORS_ORIGINS || '').split(',').map(origin => origin.trim()).filter(Boolean)
+);
+const localDevelopmentOrigin = /^http:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?$/;
+
+app.use(cors({ origin(origin, callback) {
+    callback(null, Boolean(origin && (configuredOrigins.has(origin) || localDevelopmentOrigin.test(origin))));
+  },
   methods: ['GET','POST','PATCH','DELETE'],
   allowedHeaders: ['Content-Type','Authorization'] }));
 

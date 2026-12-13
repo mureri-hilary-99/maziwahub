@@ -5,19 +5,31 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>MaziwaHub Farmer Portal</title>
   <style>
-    body { font-family: Arial, sans-serif; max-width: 700px; margin: 30px auto; padding: 0 12px; }
-    table { border-collapse: collapse; width: 100%; margin: 12px 0; }
+    body { font-family: Arial, sans-serif; max-width: 760px; margin: 30px auto; padding: 0 16px; }
+    form { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; }
+    label { display: grid; gap: 4px; }
+    input { padding: 7px; }
+    table { border-collapse: collapse; width: 100%; margin: 16px 0; }
     th, td { border: 1px solid #ccc; padding: 8px; text-align: left; }
     th { background: #e8f3e8; }
-    button { padding: 6px 14px; }
+    button { padding: 7px 14px; cursor: pointer; }
+    button:disabled { cursor: not-allowed; }
     #msg { color: #b00020; }
   </style>
 </head>
 <body>
   <h1>MaziwaHub Farmer Portal</h1>
-  <label>Farmer ID: <input id="farmerId" value="1" size="4"></label>
-  <button id="loadBtn">Show deliveries</button>
+  <form id="loginForm">
+    <label>Phone
+      <input id="phone" name="phone" type="tel" autocomplete="username" required>
+    </label>
+    <label>Password
+      <input id="password" name="password" type="password" autocomplete="current-password" required>
+    </label>
+    <button type="submit">Sign in</button>
+  </form>
 
+  <p id="farmer" hidden></p>
   <table>
     <thead>
       <tr><th>Delivery No.</th><th>Date</th><th>Litres</th><th>Amount (KES)</th></tr>
@@ -25,57 +37,89 @@
     <tbody id="rows"></tbody>
   </table>
 
-  <button id="prev">Previous</button>
-  <span id="info"></span>
-  <button id="next">Next</button>
-  <p id="msg"></p>
+  <button id="prev" type="button" disabled>Previous</button>
+  <span id="info">Sign in to view your deliveries.</span>
+  <button id="next" type="button" disabled>Next</button>
+  <p id="msg" role="alert"></p>
 
 <script>
   const API = 'http://localhost:3000/api';
   const LIMIT = 5;
-  const TOKEN = 'maziwa-token';   // temporary until Task 4's real login is ready
+  let token = '';
+  let farmerId = null;
   let page = 1;
   let total = 0;
 
-  async function load(p) {
-    const id = document.getElementById('farmerId').value;
+  async function load(requestedPage) {
+    const message = document.getElementById('msg');
+    message.textContent = '';
     try {
-      const res = await fetch(`${API}/farmers/${id}/deliveries?page=${p}&limit=${LIMIT}`, {
-        headers: { Authorization: 'Bearer ' + TOKEN }
+      const query = new URLSearchParams({ page: String(requestedPage), limit: String(LIMIT) });
+      const response = await fetch(`${API}/farmers/${farmerId}/deliveries?${query}`, {
+        headers: { Authorization: `Bearer ${token}` }
       });
-      if (!res.ok) throw new Error('Server returned status ' + res.status);
-      const data = await res.json();
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || `Server returned status ${response.status}`);
+      if (!Array.isArray(data.items)) throw new Error('Unexpected deliveries response');
 
       page = data.page;
       total = data.total;
-
       const tbody = document.getElementById('rows');
-      tbody.innerHTML = '';
-      data.items.forEach(d => {
-        const tr = document.createElement('tr');
-        [d.delivery_id, d.delivery_date, d.litres, d.amount].forEach(v => {
-          const td = document.createElement('td');
-          td.textContent = v;
-          tr.appendChild(td);
-        });
-        tbody.appendChild(tr);
+      tbody.replaceChildren();
+      data.items.forEach(delivery => {
+        const row = document.createElement('tr');
+        [delivery.delivery_id, delivery.delivery_date, delivery.litres, delivery.amount]
+          .forEach(value => {
+            const cell = document.createElement('td');
+            cell.textContent = value == null ? '' : String(value);
+            row.appendChild(cell);
+          });
+        tbody.appendChild(row);
       });
 
       const pages = Math.max(Math.ceil(total / LIMIT), 1);
-      document.getElementById('info').textContent = ` Page ${page} of ${pages} `;
+      document.getElementById('info').textContent = `Page ${page} of ${pages}`;
       document.getElementById('prev').disabled = page <= 1;
       document.getElementById('next').disabled = page >= pages;
-      document.getElementById('msg').textContent = '';
-    } catch (err) {
-      document.getElementById('msg').textContent = 'Could not load deliveries: ' + err.message;
-      console.error(err);
+    } catch (error) {
+      message.textContent = `Could not load deliveries: ${error.message}`;
+      console.error(error);
     }
   }
 
-  document.getElementById('loadBtn').onclick = () => load(1);
-  document.getElementById('prev').onclick = () => load(page - 1);
-  document.getElementById('next').onclick = () => load(page + 1);
-  load(1);
+  document.getElementById('loginForm').addEventListener('submit', async event => {
+    event.preventDefault();
+    const message = document.getElementById('msg');
+    message.textContent = '';
+    try {
+      const response = await fetch(`${API}/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          phone: document.getElementById('phone').value,
+          password: document.getElementById('password').value
+        })
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || `Server returned status ${response.status}`);
+      if (!data.token || !data.user || !data.user.farmer_id) {
+        throw new Error('This account is not linked to a farmer');
+      }
+
+      token = data.token;
+      farmerId = data.user.farmer_id;
+      document.getElementById('farmer').textContent = `Signed in as farmer ${farmerId}`;
+      document.getElementById('farmer').hidden = false;
+      document.getElementById('password').value = '';
+      await load(1);
+    } catch (error) {
+      message.textContent = `Sign-in failed: ${error.message}`;
+      console.error(error);
+    }
+  });
+
+  document.getElementById('prev').addEventListener('click', () => load(page - 1));
+  document.getElementById('next').addEventListener('click', () => load(page + 1));
 </script>
 </body>
 </html>
