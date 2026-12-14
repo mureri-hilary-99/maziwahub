@@ -1,10 +1,11 @@
 // Replace the in-memory array with your group's real model/database call.
 const express = require('express');
+const { requireLogin, requireRole } = require('../middleware/auth');
 const router = express.Router();
 
 const deliveries = [];
 
-router.post('/', (req, res) => {
+router.post('/', requireLogin, requireRole('clerk', 'manager'), (req, res) => {
   const { farmerId, centreId, quantityLitres, fatPercentage } = req.body || {};
 
   if (!farmerId || typeof farmerId !== 'string') {

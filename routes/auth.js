@@ -1,31 +1,29 @@
 // Load environment settings so this router can read the JWT secret.
 require('dotenv').config();
 
-// Use bcrypt for password hashing, with bcryptjs as a compatible fallback.
-let bcrypt;
-try {
-  bcrypt = require('bcrypt');
-} catch (error) {
-  if (error.code !== 'MODULE_NOT_FOUND' && error.code !== 'ERR_DLOPEN_FAILED') throw error;
-  bcrypt = require('bcryptjs');
-}
+const bcrypt = require('bcrypt');
 
 // Load the router, database pool, and access-control middleware.
 const router = require('express').Router();
 const db = require('../db');
 const jwt = require('jsonwebtoken');
-const { requireLogin, requireRole, ownDataOrStaff } = require('../middleware/auth');
+const { requireLogin, requireRole, ownDataOrStaff, getJwtSecret } = require('../middleware/auth');
 
-// Create a farmer account after proving the phone belongs to a farmer.
+// Register only phone numbers already associated with a farmer record.
 router.post('/register', async (req, res, next) => {
   try {
     const body = req.body || {};
     const phone = typeof body.phone === 'string' ? body.phone.trim() : '';
     const password = body.password;
 
-    if (!phone || typeof password !== 'string' || password.length < 8) {
+    if (
+      !phone ||
+      typeof password !== 'string' ||
+      password.length < 8 ||
+      Buffer.byteLength(password, 'utf8') > 72
+    ) {
       return res.status(400).json({
-        error: 'A phone and a password of at least 8 characters are required'
+        error: 'A phone and a password between 8 and 72 bytes are required'
       });
     }
 
@@ -91,17 +89,13 @@ router.post('/login', async (req, res, next) => {
       return res.status(401).json({ error: 'Wrong phone or password' });
     }
 
-    if (!process.env.JWT_SECRET) {
-      return next(new Error('JWT_SECRET is not configured'));
-    }
-
     const token = jwt.sign(
       {
         id: user.user_id,
         role: user.role,
         farmer_id: user.farmer_id
       },
-      process.env.JWT_SECRET,
+      getJwtSecret(),
       { expiresIn: '1h' }
     );
 

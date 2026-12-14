@@ -1,0 +1,70 @@
+{
+  "info": {
+    "name": "MaziwaHub Farmer Authorization",
+    "description": "Set farmer012Phone and farmer012Password for the F012 account. farmer047Id defaults to 2 for the local seed data; update it if your F047 farmer_id differs.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:3000" },
+    { "key": "farmer012Phone", "value": "" },
+    { "key": "farmer012Password", "value": "" },
+    { "key": "farmer047Id", "value": "2" },
+    { "key": "farmer012Token", "value": "" }
+  ],
+  "item": [
+    {
+      "name": "Sign in as farmer F012",
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"phone\": \"{{farmer012Phone}}\",\n  \"password\": \"{{farmer012Password}}\"\n}",
+          "options": { "raw": { "language": "json" } }
+        },
+        "url": "{{baseUrl}}/api/login"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('F012 login succeeds', function () {",
+              "  pm.response.to.have.status(200);",
+              "  pm.expect(pm.response.json().token).to.be.a('string');",
+              "});",
+              "pm.collectionVariables.set('farmer012Token', pm.response.json().token);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "F012 cannot read F047 payments",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "auth": {
+          "type": "bearer",
+          "bearer": [{ "key": "token", "value": "{{farmer012Token}}", "type": "string" }]
+        },
+        "url": "{{baseUrl}}/api/farmers/{{farmer047Id}}/payments"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('F012 is forbidden from F047 payments', function () {",
+              "  pm.response.to.have.status(403);",
+              "  pm.expect(pm.response.json().error).to.include('own farmer data');",
+              "});"
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}
