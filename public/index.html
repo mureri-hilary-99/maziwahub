@@ -32,6 +32,14 @@
     .pager { display: flex; justify-content: center; align-items: center; gap: 16px; }
     #info { min-width: 100px; text-align: center; }
     #msg { min-height: 1.4em; margin: 16px 0 0; color: #a3222b; }
+    #paymentSummary { margin: 12px 0 0; white-space: pre-wrap; }
+    .staff-tools { display: grid; gap: 18px; margin-top: 20px; padding-top: 18px; border-top: 1px solid #dce7dc; }
+    .staff-tools[hidden] { display: none; }
+    .staff-tools form { padding: 14px; border-radius: 8px; background: #f4f7f3; }
+    .staff-tools h2 { margin: 0; font-size: 1.15rem; }
+    .row-actions { white-space: nowrap; }
+    .row-actions button { margin: 2px; padding: 6px 9px; font-size: .85rem; }
+    .secondary { background: #47715e; }
     @media (max-width: 560px) {
       main { margin: 24px auto; }
       .panel { padding: 16px; }
@@ -58,11 +66,48 @@
         <button type="submit">Sign in</button>
       </form>
 
+      <button id="viewPayments" class="secondary" type="button" disabled>View monthly payments</button>
       <p class="farmer" id="farmer" hidden></p>
+      <section id="staffTools" class="staff-tools" hidden aria-label="Staff tools">
+        <h2>Staff actions</h2>
+        <label for="staffFarmerId">Farmer ID
+          <input id="staffFarmerId" type="number" min="1" step="1">
+        </label>
+        <div>
+          <button id="loadStaffFarmer" class="secondary" type="button">Load farmer deliveries</button>
+        </div>
+        <form id="addFarmerForm">
+          <h2>Add farmer</h2>
+          <label for="newFarmerNo">Farmer number
+            <input id="newFarmerNo" required>
+          </label>
+          <label for="newFarmerName">Name
+            <input id="newFarmerName" required>
+          </label>
+          <label for="newFarmerPhone">Phone
+            <input id="newFarmerPhone" type="tel" required>
+          </label>
+          <button type="submit">Add farmer</button>
+        </form>
+        <form id="recordDeliveryForm">
+          <h2>Record delivery</h2>
+          <label for="centreId">Centre ID
+            <input id="centreId" type="number" min="1" step="1" value="1" required>
+          </label>
+          <label for="litres">Litres
+            <input id="litres" type="number" min="0.01" step="0.01" required>
+          </label>
+          <label for="rate">Rate (KES per litre)
+            <input id="rate" type="number" min="0.01" step="0.01" value="52" required>
+          </label>
+          <button type="submit">Record delivery</button>
+        </form>
+        <button id="approvePayout" type="button" hidden>Approve monthly payout</button>
+      </section>
       <div class="table-wrap">
         <table>
           <thead>
-            <tr><th>Delivery No.</th><th>Date</th><th>Litres</th><th>Amount (KES)</th></tr>
+            <tr><th>Delivery No.</th><th>Date</th><th>Litres</th><th>Amount (KES)</th><th id="actionHeading" hidden>Actions</th></tr>
           </thead>
           <tbody id="rows"></tbody>
         </table>
@@ -72,6 +117,7 @@
         <span id="info" aria-live="polite">Sign in to view your deliveries.</span>
         <button id="next" type="button" disabled>Next</button>
       </nav>
+      <p id="paymentSummary" aria-live="polite"></p>
       <p id="msg" role="alert"></p>
     </section>
   </main>
@@ -81,15 +127,24 @@
     const LIMIT = 5;
     let token = '';
     let farmerId = null;
+    let role = '';
     let page = 1;
     let total = 0;
+
+    function selectedFarmerId() {
+      if (role === 'farmer') return farmerId;
+      const value = Number(document.getElementById('staffFarmerId').value);
+      return Number.isSafeInteger(value) && value > 0 ? value : null;
+    }
 
     async function load(requestedPage) {
       const message = document.getElementById('msg');
       message.textContent = '';
       try {
+        const selectedId = selectedFarmerId();
+        if (!selectedId) throw new Error('Enter a valid farmer ID first');
         const query = new URLSearchParams({ page: String(requestedPage), limit: String(LIMIT) });
-        const response = await fetch(`${API}/farmers/${farmerId}/deliveries?${query}`, {
+        const response = await fetch(`${API}/farmers/${selectedId}/deliveries?${query}`, {
           headers: { Authorization: `Bearer ${token}` }
         });
         const data = await response.json();
@@ -108,9 +163,25 @@
               cell.textContent = value == null ? '' : String(value);
               row.appendChild(cell);
             });
+          if (role === 'clerk' || role === 'manager') {
+            const actions = document.createElement('td');
+            actions.className = 'row-actions';
+            const correct = document.createElement('button');
+            correct.type = 'button';
+            correct.textContent = 'Correct litres';
+            correct.addEventListener('click', () => correctDelivery(delivery.delivery_id));
+            const remove = document.createElement('button');
+            remove.type = 'button';
+            remove.className = 'secondary';
+            remove.textContent = 'Delete';
+            remove.addEventListener('click', () => deleteDelivery(delivery.delivery_id));
+            actions.append(correct, remove);
+            row.appendChild(actions);
+          }
           tbody.appendChild(row);
         });
 
+        document.getElementById('actionHeading').hidden = !(role === 'clerk' || role === 'manager');
         const pages = Math.max(Math.ceil(total / LIMIT), 1);
         document.getElementById('info').textContent = `Page ${page} of ${pages}`;
         document.getElementById('prev').disabled = page <= 1;
@@ -118,6 +189,44 @@
       } catch (error) {
         message.textContent = `Could not load deliveries: ${error.message}`;
         console.error(error);
+      }
+    }
+
+    async function sendJson(url, method, body) {
+      const options = { method, headers: { Authorization: `Bearer ${token}` } };
+      if (body !== undefined) {
+        options.headers['Content-Type'] = 'application/json';
+        options.body = JSON.stringify(body);
+      }
+      const response = await fetch(url, options);
+      const data = response.status === 204 ? null : await response.json();
+      if (!response.ok) throw new Error((data && data.error) || `Server returned status ${response.status}`);
+      return data;
+    }
+
+    function showError(error) {
+      document.getElementById('msg').textContent = error.message;
+      console.error(error);
+    }
+
+    async function correctDelivery(deliveryId) {
+      const litres = Number(prompt('Enter the corrected litres amount:'));
+      if (!Number.isFinite(litres) || litres <= 0) return;
+      try {
+        await sendJson(`${API}/deliveries/${deliveryId}`, 'PATCH', { litres });
+        await load(page);
+      } catch (error) {
+        showError(error);
+      }
+    }
+
+    async function deleteDelivery(deliveryId) {
+      if (!confirm(`Delete delivery ${deliveryId}?`)) return;
+      try {
+        await sendJson(`${API}/deliveries/${deliveryId}`, 'DELETE');
+        await load(page);
+      } catch (error) {
+        showError(error);
       }
     }
 
@@ -136,19 +245,87 @@
         });
         const data = await response.json();
         if (!response.ok) throw new Error(data.error || `Server returned status ${response.status}`);
-        if (!data.token || !data.user || !data.user.farmer_id) {
+        if (!data.token || !data.user || !['farmer', 'clerk', 'manager'].includes(data.user.role)) {
+          throw new Error('Invalid account response');
+        }
+        if (data.user.role === 'farmer' && !data.user.farmer_id) {
           throw new Error('This account is not linked to a farmer');
         }
 
         token = data.token;
         farmerId = data.user.farmer_id;
-        document.getElementById('farmer').textContent = `Signed in as farmer ${farmerId}`;
+        role = data.user.role;
+        document.getElementById('farmer').textContent =
+          role === 'farmer' ? `Signed in as farmer ${farmerId}` : `Signed in as ${role}`;
         document.getElementById('farmer').hidden = false;
+        document.getElementById('staffTools').hidden = !(role === 'clerk' || role === 'manager');
+        document.getElementById('approvePayout').hidden = role !== 'manager';
+        document.getElementById('viewPayments').disabled = false;
+        document.getElementById('paymentSummary').textContent = '';
         document.getElementById('password').value = '';
+        if (role === 'farmer') await load(1);
+        else document.getElementById('info').textContent = 'Enter a farmer ID to view records.';
+      } catch (error) {
+        showError(new Error(`Sign-in failed: ${error.message}`));
+      }
+    });
+
+    document.getElementById('loadStaffFarmer').addEventListener('click', () => load(1));
+    document.getElementById('viewPayments').addEventListener('click', async () => {
+      try {
+        const selectedId = selectedFarmerId();
+        if (!selectedId) throw new Error('Enter a valid farmer ID first');
+        const response = await fetch(`${API}/farmers/${selectedId}/payments`, {
+          headers: { Authorization: `Bearer ${token}` }
+        });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || `Server returned status ${response.status}`);
+        document.getElementById('paymentSummary').textContent =
+          JSON.stringify(data.months, null, 2);
+      } catch (error) {
+        showError(error);
+      }
+    });
+
+    document.getElementById('addFarmerForm').addEventListener('submit', async event => {
+      event.preventDefault();
+      const form = event.currentTarget;
+      try {
+        const data = await sendJson(`${API}/farmers`, 'POST', {
+          farmer_no: document.getElementById('newFarmerNo').value.trim(),
+          name: document.getElementById('newFarmerName').value.trim(),
+          phone: document.getElementById('newFarmerPhone').value.trim()
+        });
+        document.getElementById('staffFarmerId').value = data.farmer_id;
+        form.reset();
+        document.getElementById('msg').textContent = `Farmer ${data.farmer_no} added.`;
+      } catch (error) {
+        showError(error);
+      }
+    });
+
+    document.getElementById('recordDeliveryForm').addEventListener('submit', async event => {
+      event.preventDefault();
+      try {
+        const selectedId = selectedFarmerId();
+        if (!selectedId) throw new Error('Enter a valid farmer ID first');
+        await sendJson(`${API}/farmers/${selectedId}/deliveries`, 'POST', {
+          centre_id: Number(document.getElementById('centreId').value),
+          litres: Number(document.getElementById('litres').value),
+          rate: Number(document.getElementById('rate').value)
+        });
         await load(1);
       } catch (error) {
-        message.textContent = `Sign-in failed: ${error.message}`;
-        console.error(error);
+        showError(error);
+      }
+    });
+
+    document.getElementById('approvePayout').addEventListener('click', async () => {
+      try {
+        const data = await sendJson(`${API}/payouts/approve`, 'POST', {});
+        document.getElementById('msg').textContent = data.message;
+      } catch (error) {
+        showError(error);
       }
     });
 

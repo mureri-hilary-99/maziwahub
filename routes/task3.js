@@ -1,6 +1,6 @@
 const router = require('express').Router();
 const db = require('../db');
-const { requireLogin, requireRole } = require('../middleware/auth');
+const { requireLogin, requireRole, ownDataOrStaff } = require('../middleware/auth');
 
 // DATE_FORMAT keeps the date as plain text like 2026-10-01.
 // Without it, Node turns the date into a timestamp that shifts by our UTC+3 time zone.
@@ -13,7 +13,7 @@ function validLitres(v) {
 }
 
 // 1. Add a farmer -> POST /api/farmers -> 201
-router.post('/farmers', requireLogin, async (req, res, next) => {
+router.post('/farmers', requireLogin, requireRole('clerk', 'manager'), async (req, res, next) => {
   try {
     const { farmer_no, name, phone } = req.body || {};
     if (!farmer_no || !name || !phone) {
@@ -53,33 +53,43 @@ router.post('/farmers/:id/deliveries', requireLogin, requireRole('clerk', 'manag
 });
 
 // 3. List one farmer's deliveries -> GET /api/farmers/:id/deliveries?page=1&limit=5 -> 200
-router.get('/farmers/:id/deliveries', requireLogin, async (req, res, next) => {
+router.get('/farmers/:id/deliveries', requireLogin, ownDataOrStaff, async (req, res, next) => {
   try {
+    const farmerId = Number(req.params.id);
+    if (!Number.isSafeInteger(farmerId) || farmerId < 1) {
+      return res.status(400).json({ error: 'Farmer ID must be a positive number' });
+    }
     const page = Math.max(parseInt(req.query.page) || 1, 1);
     const limit = Math.min(Math.max(parseInt(req.query.limit) || 5, 1), 50);
     const offset = (page - 1) * limit;
 
     const [[{ total }]] = await db.query(
-      'SELECT COUNT(*) AS total FROM deliveries WHERE farmer_id = ?', [req.params.id]);
+      'SELECT COUNT(*) AS total FROM deliveries WHERE farmer_id = ?', [farmerId]);
     const [items] = await db.query(
       `SELECT ${COLS} FROM deliveries WHERE farmer_id = ?
        ORDER BY delivery_date DESC, delivery_id DESC LIMIT ? OFFSET ?`,
-      [req.params.id, limit, offset]);
+      [farmerId, limit, offset]);
     res.json({ page, limit, total, items });
   } catch (err) { next(err); }
 });
 
 // Get one delivery (used to prove 404)
-router.get('/deliveries/:id', requireLogin, async (req, res, next) => {
+router.get('/deliveries/:id', requireLogin, requireRole('farmer', 'clerk', 'manager'), async (req, res, next) => {
   try {
     const [rows] = await db.query(`SELECT ${COLS} FROM deliveries WHERE delivery_id = ?`, [req.params.id]);
     if (rows.length === 0) return res.status(404).json({ error: 'Delivery not found' });
+    if (req.user.role === 'farmer' && Number(req.user.farmer_id) !== Number(rows[0].farmer_id)) {
+      return res.status(403).json({ error: 'You may only view your own farmer data' });
+    }
+    if (!['farmer', 'clerk', 'manager'].includes(req.user.role)) {
+      return res.status(403).json({ error: 'You do not have permission' });
+    }
     res.json(rows[0]);
   } catch (err) { next(err); }
 });
 
 // 4. Correct litres -> PATCH /api/deliveries/:id -> 200
-router.patch('/deliveries/:id', requireLogin, async (req, res, next) => {
+router.patch('/deliveries/:id', requireLogin, requireRole('clerk', 'manager'), async (req, res, next) => {
   try {
     const { litres } = req.body || {};
     if (!validLitres(litres)) {
@@ -95,15 +105,12 @@ router.patch('/deliveries/:id', requireLogin, async (req, res, next) => {
 });
 
 // 5. Remove a delivery -> DELETE /api/deliveries/:id -> 204
-router.delete('/deliveries/:id', requireLogin, async (req, res, next) => {
+router.delete('/deliveries/:id', requireLogin, requireRole('clerk', 'manager'), async (req, res, next) => {
   try {
     const [r] = await db.query('DELETE FROM deliveries WHERE delivery_id = ?', [req.params.id]);
     if (r.affectedRows === 0) return res.status(404).json({ error: 'Delivery not found' });
     res.status(204).send();
   } catch (err) { next(err); }
 });
-
-// TEMPORARY: proves the 500 code. Delete this after you take the screenshot.
-router.get('/boom', (req, res) => { throw new Error('Deliberate test error'); });
 
 module.exports = router;

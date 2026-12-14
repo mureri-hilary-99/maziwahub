@@ -2,6 +2,14 @@
 require('dotenv').config();
 const jwt = require('jsonwebtoken');
 
+function getJwtSecret() {
+  const secret = process.env.JWT_SECRET;
+  if (typeof secret !== 'string' || Buffer.byteLength(secret, 'utf8') < 32) {
+    throw new Error('JWT_SECRET must be configured with at least 32 bytes');
+  }
+  return secret;
+}
+
 // Require a valid Bearer token and attach its signed claims to the request.
 function requireLogin(req, res, next) {
   const authorization = req.headers.authorization;
@@ -9,8 +17,11 @@ function requireLogin(req, res, next) {
     return res.status(401).json({ error: 'Login required' });
   }
 
-  if (!process.env.JWT_SECRET) {
-    return next(new Error('JWT_SECRET is not configured'));
+  let secret;
+  try {
+    secret = getJwtSecret();
+  } catch (error) {
+    return next(error);
   }
 
   const token = authorization.slice('Bearer '.length).trim();
@@ -19,7 +30,7 @@ function requireLogin(req, res, next) {
   }
 
   try {
-    req.user = jwt.verify(token, process.env.JWT_SECRET);
+    req.user = jwt.verify(token, secret);
     return next();
   } catch (error) {
     if (
@@ -69,8 +80,7 @@ function ownDataOrStaff(req, res, next) {
     return next();
   }
 
-  return res.status(403).json({ error: 'You may only view your own payments' });
+  return res.status(403).json({ error: 'You may only view your own farmer data' });
 }
 
-// Keep the required login export and expose the role and ownership checks.
-module.exports = { requireLogin, requireRole, ownDataOrStaff };
+module.exports = { requireLogin, requireRole, ownDataOrStaff, getJwtSecret };
