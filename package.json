@@ -4,9 +4,9 @@
   "description": "",
   "main": "index.js",
   "scripts": {
-  "start": "node server.js",
-  "test": "jest --verbose"
-},
+    "start": "node server.js",
+    "test": "jest --verbose"
+  },
   "keywords": [],
   "author": "",
   "license": "ISC",
